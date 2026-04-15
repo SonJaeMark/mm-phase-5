@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>YourTube</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet"/>
+  <style>
+    * { font-family: 'Roboto', sans-serif; box-sizing: border-box; }
+    body { background: #0f0f0f; color: #fff; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+    /* Sidebar */
+    #sidebar { width: 240px; min-width: 240px; }
+    #sidebar.collapsed { width: 72px; min-width: 72px; }
+    #sidebar.collapsed .label { display: none; }
+    #sidebar.collapsed .nav-item { justify-content: center; padding: 14px 0; flex-direction: column; gap: 4px; font-size: 10px; }
+    #sidebar.collapsed .nav-item .label-mini { display: block !important; }
+
+    .nav-item { display: flex; align-items: center; gap: 16px; padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 400; transition: background 0.15s; }
+    .nav-item:hover { background: #272727; }
+    .nav-item.active { background: #272727; font-weight: 700; }
+
+    /* Video card */
+    .vid-card { cursor: pointer; }
+    .vid-card:hover .thumb-img { transform: scale(1.03); }
+    .thumb-img { transition: transform 0.2s; }
+
+    /* Video player container */
+    #player-wrap { position: relative; background: #000; width: 100%; aspect-ratio: 16/9; overflow: hidden; }
+    #main-video { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+    /* Loading overlay */
+    #loading-overlay {
+      position: absolute; inset: 0; background: #0f0f0f;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 20; opacity: 0; pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    #loading-overlay.active { opacity: 1; pointer-events: all; }
+
+    .yt-spinner {
+      width: 48px; height: 48px;
+      border: 4px solid #333;
+      border-top-color: #ff0000;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Click-to-continue overlay */
+    #click-overlay {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 21; cursor: pointer; opacity: 0; pointer-events: none;
+      transition: opacity 0.4s;
+      background: rgba(0,0,0,0.6);
+    }
+    #click-overlay.active { opacity: 1; pointer-events: all; }
+    #click-overlay:hover .play-ring { transform: scale(1.1); }
+    .play-ring {
+      width: 72px; height: 72px; border-radius: 50%;
+      background: rgba(255,255,255,0.15);
+      border: 2px solid rgba(255,255,255,0.5);
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.2s;
+      backdrop-filter: blur(4px);
+    }
+
+    /* Progress bar */
+    #progress-bar-wrap { position: absolute; bottom: 0; left: 0; right: 0; z-index: 10; }
+    #progress-bar-bg { height: 3px; background: rgba(255,255,255,0.2); cursor: pointer; transition: height 0.15s; }
+    #progress-bar-bg:hover { height: 5px; }
+    #progress-fill { height: 100%; background: #ff0000; width: 0%; transition: width 0.2s linear; pointer-events: none; }
+
+    /* Controls */
+    #controls {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, transparent 100%);
+      padding: 8px 12px 10px; display: flex; align-items: center; gap: 10px;
+      opacity: 0; transition: opacity 0.3s; z-index: 9;
+    }
+    #player-wrap:hover #controls { opacity: 1; }
+    #player-wrap:hover #progress-bar-bg { height: 5px; }
+
+    .ctrl-btn { background: none; border: none; color: #fff; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; }
+    .ctrl-btn:hover { opacity: 0.8; }
+
+    #volume-slider { -webkit-appearance: none; width: 70px; height: 3px; border-radius: 2px; background: #fff; outline: none; cursor: pointer; }
+    #volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+
+    #time-display { font-size: 12px; color: #fff; white-space: nowrap; margin-left: 4px; }
+
+    /* Skeleton loading */
+    .skeleton { background: linear-gradient(90deg, #272727 25%, #3a3a3a 50%, #272727 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius: 4px; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+    /* Avatar */
+    .avatar { width: 36px; height: 36px; border-radius: 50%; background: #3ea6ff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; flex-shrink: 0; }
+
+    /* Tooltip */
+    .tooltip { position: relative; }
+    .tooltip:hover::after { content: attr(data-tip); position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); background: rgba(50,50,50,0.95); color: #fff; font-size: 11px; padding: 4px 8px; border-radius: 4px; white-space: nowrap; pointer-events: none; z-index: 99; }
+
+    /* Like button active */
+    .like-btn.liked svg { fill: #3ea6ff; stroke: #3ea6ff; }
+
+    /* Search bar */
+    #search-input { background: #121212; border: 1px solid #303030; color: #fff; outline: none; }
+    #search-input:focus { border-color: #3ea6ff; box-shadow: 0 0 0 2px rgba(62,166,255,0.2); }
+
+    /* Chips */
+    .chip { background: #272727; border-radius: 8px; padding: 6px 12px; font-size: 14px; cursor: pointer; white-space: nowrap; transition: background 0.15s; }
+    .chip:hover { background: #3f3f3f; }
+    .chip.active { background: #fff; color: #0f0f0f; font-weight: 500; }
+
+    /* Scrollable chips */
+    #chips-wrap { scrollbar-width: none; }
+    #chips-wrap::-webkit-scrollbar { display: none; }
+
+    /* Comment input */
+    #comment-input { background: transparent; border-bottom: 1px solid #303030; color: #fff; outline: none; width: 100%; }
+    #comment-input:focus { border-bottom-color: #fff; }
+
+    /* Fullscreen */
+    #player-wrap:fullscreen { width: 100vw; height: 100vh; aspect-ratio: unset; }
+    #player-wrap:-webkit-full-screen { width: 100vw; height: 100vh; aspect-ratio: unset; }
+
+    /* Mobile */
+    @media (max-width: 1024px) { #sidebar { display: none; } }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+<!-- TOP NAV -->
+<header class="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 h-14" style="background:#0f0f0f;">
+  <!-- Left -->
+  <div class="flex items-center gap-4">
+    <button id="menu-btn" class="ctrl-btn tooltip" data-tip="Menu">
+      <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <a href="#" class="flex items-center gap-1">
+      <svg viewBox="0 0 90 20" width="90" height="20">
+        <path fill="#FF0000" d="M27.97 3.06a3.38 3.38 0 00-2.38-2.39C23.37 0 14.4 0 14.4 0S5.44 0 3.21.67A3.38 3.38 0 00.83 3.06 35.5 35.5 0 00.17 10a35.5 35.5 0 00.66 6.94 3.38 3.38 0 002.38 2.38C5.44 20 14.4 20 14.4 20s8.97 0 11.19-.68a3.38 3.38 0 002.38-2.38 35.5 35.5 0 00.66-6.94 35.5 35.5 0 00-.66-6.94z"/>
+        <path fill="#fff" d="M11.52 14.29L18.98 10l-7.46-4.29v8.58z"/>
+        <text x="32" y="15" fill="#fff" font-family="Roboto,sans-serif" font-size="16" font-weight="700">YourTube</text>
+      </svg>
+    </a>
+  </div>
+  <!-- Center search -->
+  <div class="flex items-center gap-2 flex-1 max-w-xl mx-4">
+    <div class="flex flex-1 rounded-full overflow-hidden" style="border: 1px solid #303030;">
+      <input id="search-input" type="text" placeholder="Search" class="flex-1 px-4 py-2 text-sm rounded-l-full" style="background:#121212; border:none;"/>
+      <button class="px-4 flex items-center" style="background:#272727; border:none; cursor:pointer;">
+        <svg width="18" height="18" fill="none" stroke="#aaa" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </button>
+    </div>
+    <button class="ctrl-btn tooltip" data-tip="Search with your voice">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 1a4 4 0 014 4v6a4 4 0 01-8 0V5a4 4 0 014-4z"/><path d="M19 10a7 7 0 01-14 0"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+    </button>
+  </div>
+  <!-- Right -->
+  <div class="flex items-center gap-3">
+    <button class="ctrl-btn tooltip" data-tip="Create">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+    </button>
+    <button class="ctrl-btn tooltip" data-tip="Notifications">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+    </button>
+    <div class="avatar">Y</div>
+  </div>
+</header>
+
+<!-- LAYOUT -->
+<div class="flex pt-14 min-h-screen">
+
+  <!-- SIDEBAR -->
+  <aside id="sidebar" class="fixed top-14 left-0 bottom-0 overflow-y-auto py-3 px-2 transition-all duration-200" style="background:#0f0f0f; z-index:40;">
+    <div class="nav-item active">
+      <svg width="22" height="22" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+      <span class="label">Home</span><span class="label-mini hidden text-xs">Home</span>
+    </div>
+    <div class="nav-item">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span class="label">Explore</span><span class="label-mini hidden text-xs">Explore</span>
+    </div>
+    <div class="nav-item">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22.54 6.42a2.78 2.78 0 00-1.95-1.97C18.88 4 12 4 12 4s-6.88 0-8.59.47A2.78 2.78 0 001.46 6.42 29 29 0 001 12a29 29 0 00.46 5.58 2.78 2.78 0 001.95 1.97C5.12 20 12 20 12 20s6.88 0 8.59-.47a2.78 2.78 0 001.95-1.97A29 29 0 0023 12a29 29 0 00-.46-5.58z"/><polygon fill="currentColor" points="9.75 15.02 15.5 12 9.75 8.98 9.75 15.02"/></svg>
+      <span class="label">Subscriptions</span><span class="label-mini hidden text-xs">Subs</span>
+    </div>
+    <hr class="border-gray-700 my-3"/>
+    <div class="nav-item">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 01-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 011-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 011.52 0C14.51 3.81 17 5 19 5a1 1 0 011 1z"/></svg>
+      <span class="label">You</span><span class="label-mini hidden text-xs">You</span>
+    </div>
+    <div class="nav-item">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span class="label">History</span><span class="label-mini hidden text-xs">History</span>
+    </div>
+    <div class="nav-item">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      <span class="label">Watch Later</span><span class="label-mini hidden text-xs">Later</span>
+    </div>
+    <div class="nav-item">
+      <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+      <span class="label">Liked Videos</span><span class="label-mini hidden text-xs">Liked</span>
+    </div>
+    <hr class="border-gray-700 my-3"/>
+    <p class="label px-3 text-xs font-semibold text-gray-400 mb-2">SUBSCRIPTIONS</p>
+    <div class="nav-item">
+      <div class="w-6 h-6 rounded-full bg-red-600 flex items-center justify-center text-xs font-bold flex-shrink-0">A</div>
+      <span class="label">Channel Alpha</span>
+    </div>
+    <div class="nav-item">
+      <div class="w-6 h-6 rounded-full bg-purple-600 flex items-center justify-center text-xs font-bold flex-shrink-0">B</div>
+      <span class="label">Beta Studio</span>
+    </div>
+    <div class="nav-item">
+      <div class="w-6 h-6 rounded-full bg-green-600 flex items-center justify-center text-xs font-bold flex-shrink-0">G</div>
+      <span class="label">Gamma Films</span>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <main id="main" class="flex-1 transition-all duration-200 overflow-y-auto" style="margin-left: 240px;">
+
+    <!-- HOME PAGE -->
+    <div id="home-page">
+      <!-- Chips -->
+      <div class="sticky top-0 z-30 py-3 px-4 flex gap-3 overflow-x-auto" id="chips-wrap" style="background:#0f0f0f;">
+        <div class="chip active">All</div>
+        <div class="chip">Gaming</div>
+        <div class="chip">Music</div>
+        <div class="chip">Live</div>
+        <div class="chip">Mixes</div>
+        <div class="chip">Recently uploaded</div>
+        <div class="chip">Watched</div>
+        <div class="chip">New to you</div>
+        <div class="chip">Vlogs</div>
+        <div class="chip">Cooking</div>
+        <div class="chip">Tech</div>
+      </div>
+
+      <!-- Video Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 p-4" id="video-grid"></div>
+    </div>
+
+    <!-- WATCH PAGE -->
+    <div id="watch-page" class="hidden p-4">
+      <div class="flex flex-col xl:flex-row gap-6">
+        <!-- Left: Player + Info -->
+        <div class="flex-1 min-w-0">
+          <!-- Player -->
+          <div id="player-wrap" class="rounded-xl overflow-hidden">
+            <video id="main-video" preload="auto"></video>
+
+            <!-- Loading overlay -->
+            <div id="loading-overlay">
+              <div class="yt-spinner mb-4"></div>
+              <p class="text-gray-400 text-sm">Loading next video…</p>
+            </div>
+
+            <!-- Click-to-play next overlay -->
+            <div id="click-overlay">
+              <div class="play-ring">
+                <svg width="28" height="28" fill="white" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              </div>
+              <p class="text-white text-sm mt-3 font-medium">Click to play next video</p>
+              <p id="next-vid-name" class="text-gray-300 text-xs mt-1 opacity-80"></p>
+            </div>
+
+            <!-- Progress bar (above controls) -->
+            <div id="progress-bar-wrap">
+              <div id="progress-bar-bg">
+                <div id="progress-fill"></div>
+              </div>
+            </div>
+
+            <!-- Controls -->
+            <div id="controls">
+              <button id="play-pause-btn" class="ctrl-btn tooltip" data-tip="Play (k)">
+                <svg id="play-icon" width="22" height="22" fill="white" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <svg id="pause-icon" width="22" height="22" fill="white" viewBox="0 0 24 24" class="hidden"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              </button>
+              <button id="next-btn" class="ctrl-btn tooltip" data-tip="Next">
+                <svg width="22" height="22" fill="white" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19" stroke="white" stroke-width="2"/></svg>
+              </button>
+              <button id="mute-btn" class="ctrl-btn tooltip" data-tip="Mute (m)">
+                <svg id="vol-icon" width="22" height="22" fill="none" stroke="white" stroke-width="2" viewBox="0 0 24 24"><polygon fill="white" points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14"/><path d="M15.54 8.46a5 5 0 010 7.07"/></svg>
+                <svg id="mute-icon" width="22" height="22" fill="none" stroke="white" stroke-width="2" viewBox="0 0 24 24" class="hidden"><polygon fill="white" points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+              </button>
+              <input id="volume-slider" type="range" min="0" max="1" step="0.05" value="1"/>
+              <span id="time-display">0:00 / 0:00</span>
+              <div class="flex-1"></div>
+              <button class="ctrl-btn tooltip" data-tip="Settings"><svg width="20" height="20" fill="none" stroke="white" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg></button>
+              <button id="fullscreen-btn" class="ctrl-btn tooltip" data-tip="Full screen (f)">
+                <svg id="fs-enter" width="20" height="20" fill="none" stroke="white" stroke-width="2" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 00-2 2v3"/><path d="M21 8V5a2 2 0 00-2-2h-3"/><path d="M3 16v3a2 2 0 002 2h3"/><path d="M16 21h3a2 2 0 002-2v-3"/></svg>
+                <svg id="fs-exit" width="20" height="20" fill="none" stroke="white" stroke-width="2" viewBox="0 0 24 24" class="hidden"><path d="M8 3v3a2 2 0 01-2 2H3"/><path d="M21 8h-3a2 2 0 01-2-2V3"/><path d="M3 16h3a2 2 0 012 2v3"/><path d="M16 21v-3a2 2 0 012-2h3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Video info -->
+          <div class="mt-4">
+            <h1 id="watch-title" class="text-lg font-semibold leading-snug"></h1>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between mt-3 gap-3">
+              <!-- Channel info -->
+              <div class="flex items-center gap-3">
+                <div class="avatar">Y</div>
+                <div>
+                  <p class="font-semibold text-sm">YourTube Channel</p>
+                  <p class="text-gray-400 text-xs">1.2M subscribers</p>
+                </div>
+                <button class="ml-2 bg-white text-black text-sm font-semibold px-4 py-2 rounded-full hover:bg-gray-200 transition">Subscribe</button>
+              </div>
+              <!-- Action buttons -->
+              <div class="flex items-center gap-2 flex-wrap">
+                <div class="flex rounded-full overflow-hidden" style="background:#272727;">
+                  <button id="like-btn" class="like-btn ctrl-btn flex items-center gap-2 px-4 py-2 text-sm font-medium hover:bg-gray-600 transition">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"/><path d="M7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
+                    <span id="like-count">24K</span>
+                  </button>
+                  <div style="width:1px; background:#404040;"></div>
+                  <button class="ctrl-btn px-4 py-2 hover:bg-gray-600 transition">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 15v4a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"/><path d="M17 2h2.67A2.31 2.31 0 0122 4v7a2.31 2.31 0 01-2.33 2H17"/></svg>
+                  </button>
+                </div>
+                <button class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium hover:bg-gray-700 transition" style="background:#272727;">
+                  <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                  Share
+                </button>
+                <button class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium hover:bg-gray-700 transition" style="background:#272727;">
+                  <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Description -->
+            <div id="description-box" class="mt-4 p-3 rounded-xl text-sm" style="background:#272727;">
+              <p class="font-semibold text-sm mb-1">
+                <span id="view-count">1.4M views</span> &nbsp;·&nbsp; <span id="upload-date">2 weeks ago</span>
+              </p>
+              <p id="watch-desc" class="text-gray-300 text-sm leading-relaxed"></p>
+            </div>
+
+            <!-- Comments -->
+            <div class="mt-6">
+              <h3 class="font-semibold mb-4">842 Comments</h3>
+              <div class="flex gap-3 mb-6">
+                <div class="avatar">Y</div>
+                <input id="comment-input" type="text" placeholder="Add a comment…" class="text-sm py-1"/>
+              </div>
+              <div id="comments-list" class="space-y-5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Up Next -->
+        <div class="xl:w-96 flex-shrink-0">
+          <h3 class="font-semibold text-sm mb-3">Up next</h3>
+          <div id="up-next-list" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  // ─── DATA ───────────────────────────────────────────────────────────────
+  const VIDEOS = [
+    { id: 0, src: 'vid/vid1.mp4', title: 'Try, Fail, Repeat', channel: 'YourTube Channel', views: '1.4M', date: '2 weeks ago', duration: '', desc: 'Join us on the first leg of an epic adventure through breathtaking landscapes and unforgettable moments. Sit back, relax, and enjoy the ride!', likes: '24K' },
+    { id: 1, src: 'vid/vid2.mp4', title: 'The Journey Continues — Part Two', channel: 'YourTube Channel', views: '983K', date: '1 week ago', duration: '', desc: 'The story continues! In part two we dive deeper into the experience, uncovering hidden gems and incredible stories along the way.', likes: '18K' },
+    { id: 2, src: 'vid/vid3.mp4', title: 'Grand Finale — Part Three', channel: 'YourTube Channel', views: '641K', date: '3 days ago', duration: '', desc: 'The grand finale is here! Watch as everything comes together in this stunning conclusion to our trilogy. Thank you for watching!', likes: '31K' },
+    { id: 3, src: 'vid/vid4.mp4', title: 'Beyond the Horizon — Part Four', channel: 'YourTube Channel', views: '512K', date: '1 day ago', duration: '', desc: 'Venturing beyond the known horizons, part four explores new territories and thrilling discoveries.', likes: '22K' },
+    { id: 4, src: 'vid/vid5.mp4', title: 'Echoes of the Past — Part Five', channel: 'YourTube Channel', views: '789K', date: '5 days ago', duration: '', desc: 'Reflecting on echoes from the past, this installment brings nostalgia and new insights.', likes: '28K' },
+    { id: 5, src: 'vid/vid6.mp4', title: 'Rising Tides — Part Six', channel: 'YourTube Channel', views: '456K', date: '4 days ago', duration: '', desc: 'As tides rise, we face challenges and triumphs in this captivating chapter.', likes: '19K' },
+    { id: 6, src: 'vid/vid7.mp4', title: 'Whispers in the Wind — Part Seven', channel: 'YourTube Channel', views: '678K', date: '3 days ago', duration: '', desc: 'Listening to whispers in the wind, part seven unveils secrets and serene moments.', likes: '25K' },
+    { id: 7, src: 'vid/vid8.mp4', title: 'Shadows and Light — Part Eight', channel: 'YourTube Channel', views: '543K', date: '2 days ago', duration: '', desc: 'Balancing shadows and light, this episode explores contrasts and revelations.', likes: '21K' },
+    { id: 8, src: 'vid/vid9.mp4', title: 'Final Reflections — Part Nine', channel: 'YourTube Channel', views: '712K', date: '1 day ago', duration: '', desc: 'In the penultimate part, we reflect on the journey and prepare for the end.', likes: '30K' },
+    { id: 9, src: 'vid/vid10.mp4', title: 'Eternal Loop — Part Ten', channel: 'YourTube Channel', views: '890K', date: 'just now', duration: '', desc: 'The eternal loop concludes the saga, leaving you with timeless memories.', likes: '35K' },
+  ];
+
+  const COMMENTS = [
+    { user: 'Alex M.', avatar: 'A', color: '#3ea6ff', text: 'This is absolutely incredible, the production quality is top notch!', likes: 1200, time: '3 days ago' },
+    { user: 'Sarah K.', avatar: 'S', color: '#ff6b6b', text: 'Been waiting for this one. Worth every second!', likes: 847, time: '2 days ago' },
+    { user: 'TechWatcher99', avatar: 'T', color: '#ffd93d', text: 'The editing in this video is on another level. Subscribed instantly.', likes: 632, time: '1 day ago' },
+    { user: 'CinemaFan', avatar: 'C', color: '#6bcb77', text: 'Watched it 3 times already. Cannot get enough of this.', likes: 411, time: '14 hours ago' },
+  ];
+
+  let currentIdx = 0;
+  let liked = false;
+
+  // ─── ELEMENTS ───────────────────────────────────────────────────────────
+  const sidebar        = document.getElementById('sidebar');
+  const main           = document.getElementById('main');
+  const menuBtn        = document.getElementById('menu-btn');
+  const homePage       = document.getElementById('home-page');
+  const watchPage      = document.getElementById('watch-page');
+  const videoGrid      = document.getElementById('video-grid');
+  const upNextList     = document.getElementById('up-next-list');
+  const commentsList   = document.getElementById('comments-list');
+  const mainVideo      = document.getElementById('main-video');
+  const loadingOverlay = document.getElementById('loading-overlay');
+  const clickOverlay   = document.getElementById('click-overlay');
+  const nextVidName    = document.getElementById('next-vid-name');
+  const progressFill   = document.getElementById('progress-fill');
+  const progressBg     = document.getElementById('progress-bar-bg');
+  const playPauseBtn   = document.getElementById('play-pause-btn');
+  const playIcon       = document.getElementById('play-icon');
+  const pauseIcon      = document.getElementById('pause-icon');
+  const muteBtn        = document.getElementById('mute-btn');
+  const volIcon        = document.getElementById('vol-icon');
+  const muteIcon       = document.getElementById('mute-icon');
+  const volumeSlider   = document.getElementById('volume-slider');
+  const timeDisplay    = document.getElementById('time-display');
+  const fullscreenBtn  = document.getElementById('fullscreen-btn');
+  const fsEnter        = document.getElementById('fs-enter');
+  const fsExit         = document.getElementById('fs-exit');
+  const nextBtn        = document.getElementById('next-btn');
+  const likeBtn        = document.getElementById('like-btn');
+  const likeCount      = document.getElementById('like-count');
+
+  // ─── SIDEBAR TOGGLE ─────────────────────────────────────────────────────
+  menuBtn.addEventListener('click', () => {
+    sidebar.classList.toggle('collapsed');
+    main.style.marginLeft = sidebar.classList.contains('collapsed') ? '72px' : '240px';
+  });
+
+  // ─── BUILD HOME GRID ────────────────────────────────────────────────────
+  function buildGrid() {
+    videoGrid.innerHTML = '';
+    const v = VIDEOS[0];
+    const card = document.createElement('div');
+    card.className = 'vid-card group';
+    card.innerHTML = `
+      <div class="relative rounded-xl overflow-hidden bg-gray-900 mb-2" style="aspect-ratio:16/9;">
+        <video class="thumb-img w-full h-full object-cover" src="${v.src}" muted preload="metadata"></video>
+        <div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+          <div class="bg-black bg-opacity-60 rounded-full p-3">
+            <svg width="28" height="28" fill="white" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          </div>
+        </div>
+        <span class="absolute bottom-2 right-2 bg-black bg-opacity-80 text-white text-xs px-1.5 py-0.5 rounded font-medium" id="dur-${v.id}">0:00</span>
+      </div>
+      <div class="flex gap-3">
+        <div class="avatar flex-shrink-0" style="width:36px;height:36px;font-size:14px;">Y</div>
+        <div class="flex-1 min-w-0">
+          <p class="font-semibold text-sm leading-snug line-clamp-2">${v.title}</p>
+          <p class="text-gray-400 text-xs mt-1">${v.channel}</p>
+          <p class="text-gray-400 text-xs">${v.views} views · ${v.date}</p>
+        </div>
+      </div>
+    `;
+    card.addEventListener('click', () => openWatch(v.id));
+    videoGrid.appendChild(card);
+
+    const thumbVid = card.querySelector('video');
+    thumbVid.addEventListener('loadedmetadata', () => {
+      document.getElementById(`dur-${v.id}`).textContent = fmtTime(thumbVid.duration);
+      VIDEOS[v.id].duration = fmtTime(thumbVid.duration);
+    });
+  }
+
+  // ─── OPEN WATCH PAGE ────────────────────────────────────────────────────
+  function openWatch(idx) {
+    currentIdx = idx;
+    const v = VIDEOS[idx];
+    homePage.classList.add('hidden');
+    watchPage.classList.remove('hidden');
+    window.scrollTo(0, 0);
+
+    // Update info - keep title static to first video
+    document.getElementById('watch-title').textContent = VIDEOS[0].title;
+    document.getElementById('watch-desc').textContent = v.desc;
+    document.getElementById('view-count').textContent = v.views + ' views';
+    document.getElementById('upload-date').textContent = v.date;
+    likeCount.textContent = v.likes;
+    liked = false; likeBtn.classList.remove('liked');
+
+    // Load video
+    mainVideo.src = v.src;
+    mainVideo.load();
+    mainVideo.play().catch(() => {});
+    hideOverlays();
+    syncPlayPause();
+
+    buildUpNext(idx);
+    buildComments();
+  }
+
+  function hideOverlays() {
+    loadingOverlay.classList.remove('active');
+    clickOverlay.classList.remove('active');
+  }
+
+  // ─── UP NEXT LIST ───────────────────────────────────────────────────────
+  function buildUpNext(currentId) {
+    upNextList.innerHTML = '';
+    const v = VIDEOS[currentId];
+    const card = document.createElement('div');
+    card.className = 'flex gap-2 group opacity-60 pointer-events-none';
+    card.innerHTML = `
+      <div class="relative rounded-lg overflow-hidden flex-shrink-0" style="width:168px;aspect-ratio:16/9;background:#111;">
+        <video class="w-full h-full object-cover" src="${v.src}" muted preload="metadata"></video>
+        <div class="absolute inset-0 flex items-center justify-center bg-black bg-opacity-40"><span class="text-xs text-white font-medium">Looping</span></div>
+        <span class="absolute bottom-1 right-1 bg-black bg-opacity-80 text-white text-xs px-1 py-0.5 rounded font-medium">${v.duration || '–'}</span>
+      </div>
+      <div class="flex-1 min-w-0">
+        <p class="text-sm font-medium leading-snug line-clamp-2">${v.title}</p>
+        <p class="text-xs text-gray-400 mt-1">${v.channel}</p>
+        <p class="text-xs text-gray-400">${v.views} views</p>
+      </div>
+    `;
+    upNextList.appendChild(card);
+  }
+
+  // ─── COMMENTS ──────────────────────────────────────────────────────────
+  function buildComments() {
+    commentsList.innerHTML = '';
+    COMMENTS.forEach(c => {
+      const el = document.createElement('div');
+      el.className = 'flex gap-3';
+      el.innerHTML = `
+        <div class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0" style="background:${c.color};">${c.avatar}</div>
+        <div class="flex-1">
+          <p class="text-sm font-semibold">${c.user} <span class="text-gray-400 font-normal text-xs ml-2">${c.time}</span></p>
+          <p class="text-sm mt-1 text-gray-200">${c.text}</p>
+          <div class="flex items-center gap-4 mt-2">
+            <button class="flex items-center gap-1 text-xs text-gray-400 hover:text-white transition">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"/><path d="M7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
+              ${c.likes.toLocaleString()}
+            </button>
+            <button class="flex items-center gap-1 text-xs text-gray-400 hover:text-white transition">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 15v4a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"/><path d="M17 2h2.67A2.31 2.31 0 0122 4v7a2.31 2.31 0 01-2.33 2H17"/></svg>
+            </button>
+            <button class="text-xs text-gray-400 hover:text-white font-medium transition">Reply</button>
+          </div>
+        </div>
+      `;
+      commentsList.appendChild(el);
+    });
+  }
+
+  // ─── VIDEO EVENTS ───────────────────────────────────────────────────────
+  mainVideo.addEventListener('ended', () => {
+    const nextIdx = currentIdx + 1;
+    loadingOverlay.classList.add('active');
+    if (nextIdx < VIDEOS.length) {
+      setTimeout(() => {
+        openWatch(nextIdx);
+      }, 1500);
+    } else {
+      setTimeout(() => {
+        loadingOverlay.classList.remove('active');
+      }, 1500);
+    }
+  });
+
+  document.getElementById('player-wrap').addEventListener('click', () => {
+    if (clickOverlay.classList.contains('active')) {
+      clickOverlay.click();
+    }
+  });
+
+  mainVideo.addEventListener('timeupdate', () => {
+    if (!mainVideo.duration) return;
+    const pct = (mainVideo.currentTime / mainVideo.duration) * 100;
+    progressFill.style.width = pct + '%';
+    timeDisplay.textContent = fmtTime(mainVideo.currentTime) + ' / ' + fmtTime(mainVideo.duration);
+  });
+
+  mainVideo.addEventListener('play',  syncPlayPause);
+  mainVideo.addEventListener('pause', syncPlayPause);
+
+  function syncPlayPause() {
+    if (mainVideo.paused) {
+      playIcon.classList.remove('hidden');
+      pauseIcon.classList.add('hidden');
+    } else {
+      playIcon.classList.add('hidden');
+      pauseIcon.classList.remove('hidden');
+    }
+  }
+
+  // ─── CONTROLS ───────────────────────────────────────────────────────────
+  playPauseBtn.addEventListener('click', () => {
+    mainVideo.paused ? mainVideo.play() : mainVideo.pause();
+  });
+
+  nextBtn.addEventListener('click', () => {
+    openWatch(currentIdx);
+  });
+
+  muteBtn.addEventListener('click', () => {
+    mainVideo.muted = !mainVideo.muted;
+    volIcon.classList.toggle('hidden', mainVideo.muted);
+    muteIcon.classList.toggle('hidden', !mainVideo.muted);
+    volumeSlider.value = mainVideo.muted ? 0 : mainVideo.volume;
+  });
+
+  volumeSlider.addEventListener('input', () => {
+    mainVideo.volume = volumeSlider.value;
+    mainVideo.muted = volumeSlider.value == 0;
+    volIcon.classList.toggle('hidden', mainVideo.muted);
+    muteIcon.classList.toggle('hidden', !mainVideo.muted);
+  });
+
+  progressBg.addEventListener('click', e => {
+    const rect = progressBg.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    mainVideo.currentTime = ratio * mainVideo.duration;
+  });
+
+  fullscreenBtn.addEventListener('click', () => {
+    const wrap = document.getElementById('player-wrap');
+    if (!document.fullscreenElement) {
+      wrap.requestFullscreen();
+    } else {
+      document.exitFullscreen();
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const fs = !!document.fullscreenElement;
+    fsEnter.classList.toggle('hidden', fs);
+    fsExit.classList.toggle('hidden', !fs);
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'k' || e.key === ' ') { e.preventDefault(); mainVideo.paused ? mainVideo.play() : mainVideo.pause(); }
+    if (e.key === 'm') { muteBtn.click(); }
+    if (e.key === 'f') { fullscreenBtn.click(); }
+    if (e.key === 'ArrowRight') mainVideo.currentTime = Math.min(mainVideo.duration, mainVideo.currentTime + 5);
+    if (e.key === 'ArrowLeft')  mainVideo.currentTime = Math.max(0, mainVideo.currentTime - 5);
+  });
+
+  likeBtn.addEventListener('click', () => {
+    liked = !liked;
+    likeBtn.classList.toggle('liked', liked);
+    const base = parseInt(VIDEOS[currentIdx].likes) || 24;
+    likeCount.textContent = liked ? (base + 1) + 'K' : base + 'K';
+  });
+
+  // ─── CHIPS ──────────────────────────────────────────────────────────────
+  document.querySelectorAll('.chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+    });
+  });
+
+  // ─── UTIL ───────────────────────────────────────────────────────────────
+  function fmtTime(s) {
+    if (!s || isNaN(s)) return '0:00';
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60).toString().padStart(2, '0');
+    return `${m}:${sec}`;
+  }
+
+  // ─── INIT ───────────────────────────────────────────────────────────────
+  buildGrid();
+</script>
+</body>
+</html>
